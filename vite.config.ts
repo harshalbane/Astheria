@@ -7,12 +7,12 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'avatar.vrm'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Astheria AI Companion',
         short_name: 'Astheria',
         description: 'An educational AI companion',
-        theme_color: '#ffffff',
+        theme_color: '#f4f3f1',
         icons: [
           {
             src: 'pwa-192x192.png',

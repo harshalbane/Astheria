@@ -3,10 +3,19 @@ import http from 'node:http';
 const PORT = Number(process.env.AI_SERVER_PORT || 3001);
 const MAX_INPUT_LENGTH = Number(process.env.AI_MAX_INPUT_LENGTH || 2000);
 const MAX_OUTPUT_LENGTH = Number(process.env.AI_MAX_OUTPUT_LENGTH || 1200);
+const MAX_SYSTEM_PROMPT_LENGTH = 500;
+const MAX_TOTAL_MESSAGE_LENGTH = 16000;
+const PROVIDER_TIMEOUT_MS = Number(process.env.AI_PROVIDER_TIMEOUT_MS || 15000);
+const ALLOWED_MESSAGE_ROLES = ['user', 'assistant', 'system'];
 const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'openrouter/free';
 const OPENROUTER_SITE_URL = process.env.OPENROUTER_SITE_URL || 'http://localhost:5173';
 const OPENROUTER_APP_NAME = process.env.OPENROUTER_APP_NAME || 'Astheria AI Companion';
-const AI_PROVIDER_API_KEY = process.env.AI_PROVIDER_API_KEY || process.env.OPENROUTER_API_KEY;
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
+const AI_PROVIDER_API_KEY = process.env.AI_PROVIDER_API_KEY;
+
+const generateSystemPrompt = (mode) => {
+  return `You are a helpful educational companion. Keep responses concise, friendly, and educational. Mode: ${mode}.`;
+};
 
 const validateRequest = (payload) => {
   if (!payload || typeof payload !== 'object') {
@@ -61,11 +70,40 @@ const inferIntent = (input) => {
   return 'explain';
 };
 
-const chooseAvatarState = (intent, mode) => {
+const chooseAvatarState = (intent) => {
   if (intent === 'practice' || intent === 'quiz') return 'happy';
   if (intent === 'concept-check') return 'confused';
-  if (mode === 'Coach') return 'speaking';
   return 'speaking';
+};
+
+const normalizeMessages = (payload) => {
+  const mode = payload.mode || 'Companion';
+  const systemPrompt = generateSystemPrompt(mode).slice(0, MAX_SYSTEM_PROMPT_LENGTH);
+  const history = Array.isArray(payload.messages) ? payload.messages.slice(-10) : [];
+
+  const messages = [{ role: 'system', content: systemPrompt }];
+
+  for (const msg of history) {
+    if (!msg || typeof msg !== 'object') {
+      throw new Error('Invalid message format.');
+    }
+    if (!ALLOWED_MESSAGE_ROLES.includes(msg.role)) {
+      throw new Error(`Invalid message role: ${msg.role}. Allowed roles: ${ALLOWED_MESSAGE_ROLES.join(', ')}`);
+    }
+    if (typeof msg.content !== 'string') {
+      throw new Error('Message content must be a string.');
+    }
+    messages.push({ role: msg.role, content: sanitizeText(msg.content, MAX_INPUT_LENGTH) });
+  }
+
+  messages.push({ role: 'user', content: sanitizeText(payload.userInput, MAX_INPUT_LENGTH) });
+
+  const totalLength = messages.reduce((sum, msg) => sum + msg.content.length, 0);
+  if (totalLength > MAX_TOTAL_MESSAGE_LENGTH) {
+    throw new Error(`Total message length (${totalLength}) exceeds maximum (${MAX_TOTAL_MESSAGE_LENGTH}).`);
+  }
+
+  return messages;
 };
 
 const buildMockResponse = (payload) => {
@@ -80,7 +118,7 @@ const buildMockResponse = (payload) => {
         : 'Let’s keep this conversational and encouraging.';
 
   const text = [
-    `${modeLine}`,
+    modeLine,
     `For “${prompt}”, the key is to focus on the underlying idea before diving into details.`,
     'A useful response structure is: explain the concept, give one example, and then check understanding with a quick prompt.',
     'If you want, I can simplify this, give a hint, or turn it into a short practice exercise.',
@@ -90,96 +128,28 @@ const buildMockResponse = (payload) => {
     text: sanitizeText(text, MAX_OUTPUT_LENGTH),
     language: payload.language || 'en-US',
     educationalIntent: intent,
-    suggestedAvatarState: chooseAvatarState(intent, mode),
+    suggestedAvatarState: chooseAvatarState(intent),
     suggestedAction: 'Continue with a follow-up prompt',
     provider: 'mock',
     mock: true,
   };
 };
 
-const handleOpenAIProvider = async (payload) => {
-  const apiKey = process.env.AI_PROVIDER_API_KEY;
-  const baseUrl = process.env.AI_PROVIDER_BASE_URL || 'https://api.openai.com/v1';
-  const model = process.env.AI_PROVIDER_MODEL || 'gpt-4o-mini';
-
-  if (!apiKey) {
-    return null;
-  }
-
-  const messages = [
-    {
-      role: 'system',
-      content: `You are a helpful educational companion. Keep responses concise, friendly, and educational. Mode: ${payload.mode || 'Companion'}.`,
-    },
-    ...payload.messages
-      .slice(-10)
-      .map((message) => ({
-        role: message.role,
-        content: sanitizeText(message.content, 2000),
-      })),
-    { role: 'user', content: sanitizeText(payload.userInput, 2000) },
-  ];
-
-  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: OPENROUTER_MODEL,
-      messages,
-      temperature: 0.7,
-    }),
-  // ok oxlint:disable — complex async provider function with multiple nested scopes
-const handleOpenRouterProvider = async (payload, abortController) => {
-  const apiKey = AI_PROVIDER_API_KEY;
-  if (!apiKey) {
-    throw new Error('OpenRouter API key not configured.');
-  }
-
-  const systemPrompt = generateSystemPrompt(payload.mode || 'Companion');
-  const truncatedSystemPrompt = systemPrompt.length > MAX_SYSTEM_PROMPT_LENGTH
-    ? systemPrompt.slice(0, MAX_SYSTEM_PROMPT_LENGTH) + '...'
-    : systemPrompt;
-
-  const messages = [
-    { role: 'system', content: truncatedSystemPrompt },
-    ...payload.messages,
-  ];
-
-  for (const msg of messages) {
-    if (!msg || typeof msg !== 'object') {
-      throw new Error('Invalid message format.');
-    }
-    if (!ALLOWED_MESSAGE_ROLES.includes(msg.role)) {
-      throw new Error(`Invalid message role: ${msg.role}. Allowed roles: ${ALLOWED_MESSAGE_ROLES.join(', ')}`);
-    }
-    if (typeof msg.content !== 'string') {
-      throw new Error('Message content must be a string.');
-    }
-    msg.content = sanitizeText(msg.content, MAX_INPUT_LENGTH);
-  }
-
-  const totalLength = messages.reduce((sum, msg) => sum + msg.content.length, 0);
-  if (totalLength > MAX_TOTAL_MESSAGE_LENGTH) {
-    throw new Error(`Total message length (${totalLength}) exceeds maximum (${MAX_TOTAL_MESSAGE_LENGTH}).`);
-  }
+const callChatCompletions = async ({ url, headers, model, providerName, payload }) => {
+  const messages = normalizeMessages(payload);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'HTTP-Referer': OPENROUTER_SITE_URL,
-        'X-Title': OPENROUTER_APP_NAME,
-      },
+      headers,
       body: JSON.stringify({
-        model: OPENROUTER_MODEL,
+        model,
         messages,
         temperature: 0.7,
       }),
+      signal: controller.signal,
     });
 
     if (response.status === 429) {
@@ -197,7 +167,6 @@ const handleOpenRouterProvider = async (payload, abortController) => {
     }
 
     const result = await response.json();
-
     if (!result || typeof result !== 'object') {
       throw new Error('Invalid response from AI provider.');
     }
@@ -212,21 +181,64 @@ const handleOpenRouterProvider = async (payload, abortController) => {
     return {
       text: sanitizeText(content, MAX_OUTPUT_LENGTH),
       language: result.language || payload.language || 'en-US',
-      educationalIntent: payload.interactionType ? payload.interactionType : inferIntent(payload.userInput),
-      suggestedAvatarState: chooseAvatarState(intent, payload.mode || 'Companion'),
+      educationalIntent: intent,
+      suggestedAvatarState: chooseAvatarState(intent),
       suggestedAction: 'Continue with a follow-up prompt',
-      provider: 'openrouter',
+      provider: providerName,
       mock: false,
-      model: OPENROUTER_MODEL,
+      model,
     };
-  } catch (error) {
-    if (error instanceof Error) {
-      throw error;
-    }
-    throw new Error('AI provider request failed.');
+  } finally {
+    clearTimeout(timeoutId);
   }
 };
+
+const handleOpenAIProvider = async (payload) => {
+  const apiKey = AI_PROVIDER_API_KEY;
+  if (!apiKey) {
+    throw new Error('OpenAI-compatible API key not configured.');
+  }
+
+  const baseUrl = process.env.AI_PROVIDER_BASE_URL || 'https://api.openai.com/v1';
+  const model = process.env.AI_PROVIDER_MODEL || 'gpt-4o-mini';
+
+  return callChatCompletions({
+    url: `${baseUrl.replace(/\/$/, '')}/chat/completions`,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    model,
+    providerName: 'openai-compatible',
+    payload,
+  });
 };
+
+const handleOpenRouterProvider = async (payload) => {
+  const apiKey = OPENROUTER_API_KEY;
+  if (!apiKey) {
+    throw new Error('OpenRouter API key not configured.');
+  }
+
+  return callChatCompletions({
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': OPENROUTER_SITE_URL,
+      'X-Title': OPENROUTER_APP_NAME,
+    },
+    model: OPENROUTER_MODEL,
+    providerName: 'openrouter',
+    payload,
+  });
+};
+
+const activeProvider = AI_PROVIDER_API_KEY
+  ? 'openai-compatible'
+  : OPENROUTER_API_KEY
+    ? 'openrouter'
+    : 'mock';
 
 const server = http.createServer(async (req, res) => {
   const requestUrl = new URL(req.url, `http://${req.headers.host}`);
@@ -237,7 +249,14 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && requestUrl.pathname === '/api/ai/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, provider: process.env.AI_PROVIDER_API_KEY ? 'configured' : 'mock' }));
+    res.end(
+      JSON.stringify({
+        ok: true,
+        provider: activeProvider,
+        mock: activeProvider === 'mock',
+        liveVerified: false,
+      })
+    );
     return;
   }
 
@@ -247,47 +266,52 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  try {
-    let raw = '';
-    req.on('data', (chunk) => {
-      raw += chunk;
-    });
+  let raw = '';
+  req.on('data', (chunk) => {
+    raw += chunk;
+  });
 
-    req.on('end', async () => {
-      try {
-        const payload = raw ? JSON.parse(raw) : {};
-        validateRequest(payload);
+  req.on('end', async () => {
+    try {
+      const payload = raw ? JSON.parse(raw) : {};
+      validateRequest(payload);
 
-        let response;
-        if (AI_PROVIDER_API_KEY) {
-          try {
-            response = await handleOpenRouterProvider(payload, abortController);
-          } catch (error) {
-            console.warn('[ai-server] OpenRouter provider failed, falling back to mock provider:', error instanceof Error ? error.message : error);
-            response = buildMockResponse(payload);
-            response.provider = 'mock';
-            response.mock = true;
-          }
-        } else {
+      let response;
+      if (activeProvider === 'openai-compatible') {
+        try {
+          response = await handleOpenAIProvider(payload);
+        } catch (error) {
+          console.warn(
+            '[ai-server] OpenAI-compatible provider failed, falling back to mock provider:',
+            error instanceof Error ? error.message : error
+          );
           response = buildMockResponse(payload);
         }
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, response }));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to process AI request.';
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: message }));
+      } else if (activeProvider === 'openrouter') {
+        try {
+          response = await handleOpenRouterProvider(payload);
+        } catch (error) {
+          console.warn(
+            '[ai-server] OpenRouter provider failed, falling back to mock provider:',
+            error instanceof Error ? error.message : error
+          );
+          response = buildMockResponse(payload);
+        }
+      } else {
+        response = buildMockResponse(payload);
       }
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unexpected server error.';
-    res.writeHead(500, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: false, error: message }));
-  }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, response }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to process AI request.';
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: message }));
+    }
+  });
 });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[ai-server] running on http://localhost:${PORT}`);
-  console.log('[ai-server] mode:', process.env.AI_PROVIDER_API_KEY ? 'configured provider' : 'mock provider');
+  console.log('[ai-server] mode:', activeProvider === 'mock' ? 'mock provider' : `${activeProvider} configured`);
 });

@@ -131,6 +131,47 @@
   transform: translateY(0);
 }
 
+.avatar-file-input {
+  display: none;
+}
+
+.avatar-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.avatar-card.import-card {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.avatar-secondary-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.72rem 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-soft),
+    transform var(--motion-fast) var(--ease-soft);
+}
+
+.avatar-secondary-btn:hover {
+  background: var(--border);
+  transform: translateY(-1px);
+}
+
+.avatar-secondary-btn:active {
+  transform: translateY(0);
+}
+
 @media (max-width: 640px) {
   .avatar-card {
     width: min(280px, 86vw);
