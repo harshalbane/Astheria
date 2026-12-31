@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Astheria">
+  <rect width="64" height="64" rx="14" fill="#4f46e5" />
+  <path
+    d="M32 10 L37.8 26.2 L54 32 L37.8 37.8 L32 54 L26.2 37.8 L10 32 L26.2 26.2 Z"
+    fill="#f4f3f1"
+  />
+  <circle cx="32" cy="32" r="4.5" fill="#4f46e5" />
+</svg>

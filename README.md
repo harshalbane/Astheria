@@ -34,13 +34,13 @@ Astheria is actively being developed. Before relying on a feature, verify it on 
 
 Known limitations in the current repository include:
 
-- The default avatar path is `/avatar.vrm`, but the VRM model is not included in the repository. It is excluded by `.gitignore`.
+- The default avatar path is `/avatar.vrm`, but the VRM model is not included in the repository. It is excluded by `.gitignore`, and the UI offers a local `.vrm` file import fallback when no default model is present.
 - Browser speech recognition is not supported uniformly. Microphone access requires a secure context and user permission.
 - Speech synthesis voices and behavior depend on the browser and operating system.
-- The AI/provider layer is experimental. A configured environment variable alone does not prove that a real provider request is being made.
+- The AI/provider layer is experimental. The serverless route (`api/ai/chat.ts`) currently returns mock responses (`mock: true`) even when a provider key is set; the standalone Node server (`server/ai-server.mjs`) supports OpenRouter and OpenAI-compatible endpoints with truthful mock fallback on error.
 - The package currently has lint and production-build scripts, but no standard `npm test` script.
-- PWA icon files and install behavior must be validated before a public release.
-- There is no project-level `LICENSE` file yet. See [License status](#license-status).
+- PWA icon assets exist in `public/` alongside `public/favicon.svg`, but installability and offline behavior still require end-to-end release verification.
+- Original source code and documentation are licensed under Apache-2.0 (see [License](#license)); third-party dependency and asset provenance audits remain ongoing.
 
 ## Technology
 
@@ -94,7 +94,7 @@ Astheria's default avatar path is:
 public/avatar.vrm
 ```
 
-The model is intentionally not tracked by Git. Supply a VRM model that you are authorized to use and keep it out of the repository unless its license clearly permits redistribution. Confirm that the model's available expression presets match the behavior you want to test.
+The model is intentionally not tracked by Git. When `/avatar.vrm` is absent, the app displays an import-first prompt where you can select a local `.vrm` file from your device (or pass `?model=<url>`). Keep third-party models out of the repository unless their license clearly permits redistribution. Confirm that the model's available expression presets match the behavior you want to test.
 
 ## Configuration
 
@@ -132,17 +132,33 @@ There is currently no standard `npm test` script. A successful lint or build com
 
 ```text
 Astheria/
-├── api/                  # API routes
-├── public/               # Static public assets; private VRM model is not tracked
+├── .github/
+│   ├── ISSUE_TEMPLATE/   # Structured bug-report and feature-request forms
+│   ├── workflows/        # CI and PR audit workflows
+│   └── PULL_REQUEST_TEMPLATE.md
+├── api/
+│   └── ai/chat.ts        # Serverless AI chat/health handler (currently mock mode)
+├── public/
+│   ├── favicon.svg       # Astheria SVG icon
+│   ├── apple-touch-icon.png
+│   ├── pwa-192x192.png
+│   └── pwa-512x512.png   # Static public assets; private VRM model is not tracked
 ├── scripts/              # Browser and performance diagnostics
-├── server/               # Server-side AI/provider utilities
+├── server/
+│   └── ai-server.mjs     # Local Node AI server (OpenRouter / OpenAI-compatible / mock)
 ├── src/
-│   ├── components/       # Application UI and avatar components
+│   ├── components/       # Application UI, avatar canvas, and performance panel
 │   ├── services/         # Avatar, scene, animation, audio, AI, performance
-│   ├── types/             # Shared TypeScript types
+│   ├── types/            # Shared TypeScript types
 │   ├── App.tsx
 │   └── main.tsx
 ├── .env.example
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
+├── CONTRIBUTORS.md
+├── LICENSE
+├── SECURITY.md
+├── SUPPORT.md
 ├── package.json
 ├── vite.config.ts
 └── README.md
